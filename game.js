@@ -379,7 +379,7 @@ class Particle {
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
 let ship, bullets, asteroids, particles, powerUps;
-let boss, bossSpawned, bossBanner;
+let boss, bossSpawned, bossBanner, levelBanner;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -409,12 +409,15 @@ function initGame() {
   boss = null;
   bossSpawned = false;
   bossBanner = 0;
+  levelBanner = 0;
   score = 0;
   lives = 3;
   level = 1;
   state = 'playing';
   spawnAsteroids( fibCount( 1 ) );
 }
+
+const LEVEL_BANNER_TIME = 3;
 
 function nextLevel() {
   level++;
@@ -426,6 +429,7 @@ function nextLevel() {
   ship.reset();
   boss = null;
   bossSpawned = false;
+  levelBanner = LEVEL_BANNER_TIME;
   spawnAsteroids( fibCount( level ) );
 }
 
@@ -474,6 +478,7 @@ function update( dt ) {
   asteroids.forEach( a => a.update( dt ) );
   if ( boss ) boss.update( dt );
   bossBanner = Math.max( 0, bossBanner - dt );
+  levelBanner = Math.max( 0, levelBanner - dt );
   particles.forEach( p => p.update( dt ) );
   powerUps.forEach( p => p.update( dt ) );
 
@@ -595,6 +600,7 @@ function drawHUD() {
     ctx.fillStyle = '#f00';
     ctx.fillRect( bx + 1, by + 1, ( bw - 2 ) * boss.hp / boss.maxHp, 8 );
   }
+  if ( levelBanner > 0 ) drawLevelBanner();
   if ( bossBanner > 0 ) {
     ctx.save();
     ctx.textAlign = 'center';
@@ -609,6 +615,33 @@ function drawHUD() {
     ctx.fillStyle = '#0ff';
     ctx.fillText( `3x  ${ ship.tripleShot.toFixed( 1 ) }s`, 14, 46 );
   }
+}
+
+// Cartel verde al pasar de nivel: aparece y se desvanece
+function drawLevelBanner() {
+  const t = levelBanner / LEVEL_BANNER_TIME;              // 1 → 0
+  const alpha = Math.min( 1, ( 1 - t ) * 8, t * 3 );      // fade in rápido, fade out suave
+  const bw = 440, bh = 78, bx = W / 2 - bw / 2, by = H / 2 - 150;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = '#0f6';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = 'rgba(0, 40, 15, 0.85)';
+  ctx.strokeStyle = '#3f8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect( bx, by, bw, bh, 16 );
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#7fb';
+  ctx.font = 'bold 22px monospace';
+  ctx.fillText( '¡Muy bien!', W / 2, by + 32 );
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText( `Continúa el nivel ${ level }`, W / 2, by + 58 );
+  ctx.restore();
 }
 
 function drawOverlay( title, sub ) {
