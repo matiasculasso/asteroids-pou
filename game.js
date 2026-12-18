@@ -16,6 +16,25 @@ window.addEventListener( 'keydown', e => {
 } );
 window.addEventListener( 'keyup', e => { keys[ e.code ] = false; } );
 
+function setKey( code, down ) {
+  if ( down && !keys[ code ] ) justPressed[ code ] = true;
+  keys[ code ] = down;
+}
+
+// Controles táctiles: botones con data-key que alimentan el mismo objeto keys
+document.querySelectorAll( '#touch-controls [data-key]' ).forEach( btn => {
+  const code = btn.dataset.key;
+  const on = e => { e.preventDefault(); btn.setPointerCapture( e.pointerId ); setKey( code, true ); };
+  const off = e => { e.preventDefault(); setKey( code, false ); };
+  btn.addEventListener( 'pointerdown', on );
+  btn.addEventListener( 'pointerup', off );
+  btn.addEventListener( 'pointercancel', off );
+  btn.addEventListener( 'lostpointercapture', off );
+  btn.addEventListener( 'contextmenu', e => e.preventDefault() );
+} );
+// Tocar el canvas reinicia en game over
+canvas.addEventListener( 'pointerdown', () => { if ( state === 'gameover' ) { setKey( 'Space', true ); setKey( 'Space', false ); } } );
+
 function pressed( code ) {
   const val = justPressed[ code ];
   justPressed[ code ] = false;
