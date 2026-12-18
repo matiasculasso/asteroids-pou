@@ -76,6 +76,7 @@ const randInt = ( min, max ) => Math.floor( rand( min, max + 1 ) );
 const POWERUP_DROP_CHANCE = 0.15;
 const POWERUP_DURATION = 5;
 const POWERUP_TTL = 12;
+const SPEED_DURATION = 10;   // power-up de velocidad: cadencia y nave mucho más rápidas
 const TRIPLE_SPREAD = 0.18;
 
 // ── Bullet ────────────────────────────────────────────────────────────────────
@@ -236,7 +237,8 @@ class Boss {
 
 // ── PowerUp ───────────────────────────────────────────────────────────────────
 class PowerUp {
-  constructor( x, y ) {
+  constructor( x, y, type = 'triple' ) {
+    this.type = type;   // 'triple' | 'speed'
     this.x = x;
     this.y = y;
     const angle = rand( 0, Math.PI * 2 );
@@ -261,16 +263,17 @@ class PowerUp {
     ctx.save();
     ctx.translate( this.x, this.y );
     ctx.rotate( Math.PI / 4 );
-    ctx.strokeStyle = '#0ff';
+    const color = this.type === 'speed' ? '#fd0' : '#0ff';
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     const r = this.radius * pulse;
     ctx.strokeRect( -r, -r, r * 2, r * 2 );
     ctx.restore();
-    ctx.fillStyle = '#0ff';
+    ctx.fillStyle = color;
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText( '3x', this.x, this.y );
+    ctx.fillText( this.type === 'speed' ? '>>' : '3x', this.x, this.y );
   }
 }
 
@@ -278,6 +281,7 @@ class PowerUp {
 class Ship {
   constructor() {
     this.tripleShot = 0;
+    this.speedBoost = 0;
     this.reset();
   }
 
@@ -299,9 +303,11 @@ class Ship {
     if ( this.invincible > 0 ) this.invincible -= dt;
     if ( this.shootCooldown > 0 ) this.shootCooldown -= dt;
     if ( this.tripleShot > 0 ) this.tripleShot -= dt;
+    if ( this.speedBoost > 0 ) this.speedBoost -= dt;
+    const fast = this.speedBoost > 0;
 
-    const ROT = 3.5;   // rad/s
-    const THRUST = 260;  // px/s²
+    const ROT = fast ? 5.5 : 3.5;   // rad/s
+    const THRUST = fast ? 600 : 260;  // px/s²
     const DRAG = 0.987;
 
     if ( keys[ 'ArrowLeft' ] ) this.angle -= ROT * dt;
@@ -321,7 +327,7 @@ class Ship {
 
   tryShoot() {
     if ( this.shootCooldown > 0 || this.dead ) return [];
-    this.shootCooldown = 0.2;
+    this.shootCooldown = this.speedBoost > 0 ? 0.07 : 0.2;
     const NOSE = 21;
     const ox = this.x + Math.cos( this.angle ) * NOSE;
     const oy = this.y + Math.sin( this.angle ) * NOSE;
@@ -514,7 +520,8 @@ function update( dt ) {
   for ( const p of powerUps ) {
     if ( !p.dead && dist( ship, p ) < ship.radius + p.radius ) {
       p.dead = true;
-      ship.tripleShot = POWERUP_DURATION;
+      if ( p.type === 'speed' ) ship.speedBoost = SPEED_DURATION;
+      else ship.tripleShot = POWERUP_DURATION;
     }
   }
 
@@ -532,7 +539,7 @@ function update( dt ) {
           killsSinceSpawn++;
           const guaranteed = killsSinceSpawn >= 5;
           if ( guaranteed || Math.random() < POWERUP_DROP_CHANCE ) {
-            powerUps.push( new PowerUp( a.x, a.y ) );
+            powerUps.push( new PowerUp( a.x, a.y, Math.random() < 0.5 ? 'speed' : 'triple' ) );
             powerUpSpawned = true;
           }
         }
@@ -639,6 +646,11 @@ function drawHUD() {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0ff';
     ctx.fillText( `3x  ${ ship.tripleShot.toFixed( 1 ) }s`, 14, 46 );
+  }
+  if ( ship.speedBoost > 0 ) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fd0';
+    ctx.fillText( `>>  ${ ship.speedBoost.toFixed( 1 ) }s`, 14, ship.tripleShot > 0 ? 66 : 46 );
   }
 }
 
