@@ -93,6 +93,16 @@ const RADII = [ 0, 16, 30, 50 ];   // por tamaño 1, 2, 3
 const SPEEDS = [ 0, 85, 55, 32 ];   // velocidad base por tamaño
 const POINTS = [ 0, 100, 50, 20 ];  // puntos por tamaño
 
+// Multiplicador de velocidad que crece con el nivel (+15% por nivel, tope x2.5)
+const levelSpeed = () => Math.min( 1 + 0.15 * ( level - 1 ), 2.5 );
+
+// Cantidad de pous por nivel: 3, 5, 8, 13, 21 (Fibonacci, con tope en 21)
+function fibCount( lvl ) {
+  let a = 3, b = 5;
+  for ( let i = 1; i < lvl; i++ ) [ a, b ] = [ b, a + b ];
+  return Math.min( a, 21 );
+}
+
 class Asteroid {
   constructor( x, y, size = 3 ) {
     this.x = x;
@@ -102,7 +112,7 @@ class Asteroid {
     this.dead = false;
 
     const angle = rand( 0, Math.PI * 2 );
-    const speed = SPEEDS[ size ] + rand( -15, 15 );
+    const speed = ( SPEEDS[ size ] + rand( -15, 15 ) ) * levelSpeed();
     this.vx = Math.cos( angle ) * speed;
     this.vy = Math.sin( angle ) * speed;
     this.rotSpeed = rand( -1.2, 1.2 );
@@ -132,6 +142,69 @@ class Asteroid {
     const w = this.radius * 2.2;
     const h = w * ( this.img.naturalHeight / this.img.naturalWidth || 1 );
     ctx.drawImage( this.img, -w / 2, -h / 2, w, h );
+    ctx.restore();
+  }
+}
+
+// ── Boss ──────────────────────────────────────────────────────────────────────
+// Imagen de Pou teñida (cacheada en un canvas aparte)
+function tintImage( img, color ) {
+  const c = document.createElement( 'canvas' );
+  c.width = 256;
+  c.height = Math.round( 256 * ( img.naturalHeight / img.naturalWidth || 1 ) );
+  const g = c.getContext( '2d' );
+  g.drawImage( img, 0, 0, c.width, c.height );
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = color;
+  g.fillRect( 0, 0, c.width, c.height );
+  return c;
+}
+
+class Boss {
+  constructor() {
+    this.radius = 62;
+    this.maxHp = 8 + 4 * level;
+    this.hp = this.maxHp;
+    this.dead = false;
+    this.t = 0;
+    this.hitFlash = 0;
+    do {
+      this.x = rand( 0, W );
+      this.y = rand( 0, H );
+    } while ( dist( this, ship ) < 220 );
+    const angle = rand( 0, Math.PI * 2 );
+    const speed = ( 45 + 6 * level ) * Math.min( 1 + 0.1 * ( level - 1 ), 2 );
+    this.vx = Math.cos( angle ) * speed;
+    this.vy = Math.sin( angle ) * speed;
+    this.base = POU_IMGS[ 3 ];
+    this.red = null;
+    this.white = null;
+  }
+
+  update( dt ) {
+    this.t += dt;
+    this.hitFlash = Math.max( 0, this.hitFlash - dt );
+    this.x = wrap( this.x + this.vx * dt, W );
+    this.y = wrap( this.y + this.vy * dt, H );
+  }
+
+  draw() {
+    if ( !this.base.naturalWidth ) return;
+    if ( !this.red ) {
+      this.red = tintImage( this.base, 'rgba(255,0,0,0.75)' );
+      this.white = tintImage( this.base, 'rgba(255,255,255,0.85)' );
+    }
+    const pulse = 0.5 + 0.5 * Math.sin( this.t * 10 );
+    ctx.save();
+    ctx.translate( this.x, this.y );
+    ctx.rotate( Math.sin( this.t * 2 ) * 0.25 );
+    ctx.shadowColor = '#f00';
+    ctx.shadowBlur = 15 + 30 * pulse;
+    const img = this.hitFlash > 0 ? this.white : this.red;
+    const w = this.radius * 2.3;
+    const h = w * ( img.height / img.width );
+    ctx.globalAlpha = 0.8 + 0.2 * pulse;
+    ctx.drawImage( img, -w / 2, -h / 2, w, h );
     ctx.restore();
   }
 }
@@ -306,6 +379,7 @@ class Particle {
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
 let ship, bullets, asteroids, particles, powerUps;
+let boss, bossSpawned, bossBanner;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -332,11 +406,14 @@ function initGame() {
   powerUps = [];
   powerUpSpawned = false;
   killsSinceSpawn = 0;
+  boss = null;
+  bossSpawned = false;
+  bossBanner = 0;
   score = 0;
   lives = 3;
   level = 1;
   state = 'playing';
-  spawnAsteroids( 4 );
+  spawnAsteroids( fibCount( 1 ) );
 }
 
 function nextLevel() {
@@ -347,7 +424,9 @@ function nextLevel() {
   powerUpSpawned = false;
   killsSinceSpawn = 0;
   ship.reset();
-  spawnAsteroids( 3 + level );
+  boss = null;
+  bossSpawned = false;
+  spawnAsteroids( fibCount( level ) );
 }
 
 function explode( x, y, count = 8 ) {
@@ -380,6 +459,7 @@ function update( dt ) {
     particles.forEach( p => p.update( dt ) );
     particles = particles.filter( p => !p.dead );
     asteroids.forEach( a => a.update( dt ) );
+    if ( boss ) boss.update( dt );
     if ( deadTimer <= 0 ) { state = 'playing'; ship.reset(); }
     return;
   }
@@ -392,6 +472,8 @@ function update( dt ) {
   ship.update( dt );
   bullets.forEach( b => b.update( dt ) );
   asteroids.forEach( a => a.update( dt ) );
+  if ( boss ) boss.update( dt );
+  bossBanner = Math.max( 0, bossBanner - dt );
   particles.forEach( p => p.update( dt ) );
   powerUps.forEach( p => p.update( dt ) );
 
@@ -428,6 +510,24 @@ function update( dt ) {
     }
   }
   asteroids = asteroids.filter( a => !a.dead ).concat( newAsteroids );
+
+  // Bala vs jefe
+  if ( boss ) {
+    for ( const b of bullets ) {
+      if ( !b.dead && dist( b, boss ) < boss.radius ) {
+        b.dead = true;
+        boss.hp--;
+        boss.hitFlash = 0.08;
+        explode( b.x, b.y, 3 );
+        if ( boss.hp <= 0 ) {
+          score += 500 * level;
+          explode( boss.x, boss.y, 70 );
+          boss = null;
+          break;
+        }
+      }
+    }
+  }
   bullets = bullets.filter( b => !b.dead );
 
   // Nave vs asteroide
@@ -440,8 +540,20 @@ function update( dt ) {
     }
   }
 
-  // Nivel completado
-  if ( asteroids.length === 0 ) nextLevel();
+  // Nave vs jefe
+  if ( boss && ship.invincible <= 0 && dist( ship, boss ) < ship.radius + boss.radius * 0.82 )
+    killShip();
+
+  // Todos los pous muertos → aparece el jefe; al derrotarlo, siguiente nivel
+  if ( asteroids.length === 0 ) {
+    if ( !bossSpawned ) {
+      boss = new Boss();
+      bossSpawned = true;
+      bossBanner = 2.5;
+    } else if ( !boss ) {
+      nextLevel();
+    }
+  }
 }
 
 // ── Draw ──────────────────────────────────────────────────────────────────────
@@ -475,6 +587,23 @@ function drawHUD() {
   for ( let i = 0; i < lives; i++ )
     drawLifeIcon( W - 16 - i * 22, 18 );
 
+  if ( boss ) {
+    const bw = 240, bx = W / 2 - bw / 2, by = 36;
+    ctx.strokeStyle = '#f33';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect( bx, by, bw, 10 );
+    ctx.fillStyle = '#f00';
+    ctx.fillRect( bx + 1, by + 1, ( bw - 2 ) * boss.hp / boss.maxHp, 8 );
+  }
+  if ( bossBanner > 0 ) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#f33';
+    ctx.font = 'bold 40px monospace';
+    ctx.fillText( '¡JEFE!', W / 2, H / 2 - 90 );
+    ctx.restore();
+  }
+
   if ( ship.tripleShot > 0 ) {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0ff';
@@ -498,6 +627,7 @@ function draw() {
 
   particles.forEach( p => p.draw() );
   asteroids.forEach( a => a.draw() );
+  if ( boss ) boss.draw();
   powerUps.forEach( p => p.draw() );
   bullets.forEach( b => b.draw() );
   ship.draw();
