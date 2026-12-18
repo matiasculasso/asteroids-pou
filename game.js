@@ -16,6 +16,9 @@ window.addEventListener( 'keydown', e => {
 } );
 window.addEventListener( 'keyup', e => { keys[ e.code ] = false; } );
 
+// Botón de disparo táctil mantenido → ráfaga (el cooldown de la nave limita la cadencia)
+let touchFire = false;
+
 function setKey( code, down ) {
   if ( down && !keys[ code ] ) justPressed[ code ] = true;
   keys[ code ] = down;
@@ -24,8 +27,9 @@ function setKey( code, down ) {
 // Controles táctiles: botones con data-key que alimentan el mismo objeto keys
 document.querySelectorAll( '#touch-controls [data-key]' ).forEach( btn => {
   const code = btn.dataset.key;
-  const on = e => { e.preventDefault(); btn.setPointerCapture( e.pointerId ); setKey( code, true ); };
-  const off = e => { e.preventDefault(); setKey( code, false ); };
+  const isFire = code === 'Space';
+  const on = e => { e.preventDefault(); btn.setPointerCapture( e.pointerId ); setKey( code, true ); if ( isFire ) touchFire = true; };
+  const off = e => { e.preventDefault(); setKey( code, false ); if ( isFire ) touchFire = false; };
   btn.addEventListener( 'pointerdown', on );
   btn.addEventListener( 'pointerup', off );
   btn.addEventListener( 'pointercancel', off );
@@ -385,7 +389,7 @@ function update( dt ) {
   }
 
   // Disparar
-  if ( pressed( 'Space' ) ) {
+  if ( pressed( 'Space' ) || touchFire ) {
     bullets.push( ...ship.tryShoot() );
   }
 
