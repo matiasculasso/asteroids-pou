@@ -32,6 +32,31 @@ document.querySelectorAll( '#touch-controls [data-key]' ).forEach( btn => {
   btn.addEventListener( 'lostpointercapture', off );
   btn.addEventListener( 'contextmenu', e => e.preventDefault() );
 } );
+// Cruceta: la dirección sale de dónde está el dedo respecto al centro (permite deslizar y diagonales)
+const dpad = document.getElementById( 'dpad' );
+if ( dpad ) {
+  const DIRS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up' };
+  const apply = ( dirs ) => {
+    for ( const [ code, name ] of Object.entries( DIRS ) ) {
+      setKey( code, dirs[ name ] );
+      dpad.classList.toggle( 'on-' + name, dirs[ name ] );
+    }
+  };
+  const fromEvent = e => {
+    const r = dpad.getBoundingClientRect();
+    const dx = ( e.clientX - ( r.left + r.width / 2 ) ) / ( r.width / 2 );
+    const dy = ( e.clientY - ( r.top + r.height / 2 ) ) / ( r.height / 2 );
+    apply( { left: dx < -0.3, right: dx > 0.3, up: dy < -0.3 } );
+  };
+  const release = e => { e.preventDefault(); apply( {} ); };
+  dpad.addEventListener( 'pointerdown', e => { e.preventDefault(); dpad.setPointerCapture( e.pointerId ); fromEvent( e ); } );
+  dpad.addEventListener( 'pointermove', e => { if ( dpad.hasPointerCapture( e.pointerId ) ) fromEvent( e ); } );
+  dpad.addEventListener( 'pointerup', release );
+  dpad.addEventListener( 'pointercancel', release );
+  dpad.addEventListener( 'lostpointercapture', release );
+  dpad.addEventListener( 'contextmenu', e => e.preventDefault() );
+}
+
 // Tocar el canvas reinicia en game over
 canvas.addEventListener( 'pointerdown', () => { if ( state === 'gameover' ) { setKey( 'Space', true ); setKey( 'Space', false ); } } );
 
