@@ -163,7 +163,7 @@ function tintImage( img, color ) {
 class Boss {
   constructor() {
     this.radius = 62;
-    this.maxHp = 8 + 4 * level;
+    this.maxHp = 14 + 7 * level;
     this.hp = this.maxHp;
     this.dead = false;
     this.t = 0;
@@ -173,7 +173,7 @@ class Boss {
       this.y = rand( 0, H );
     } while ( dist( this, ship ) < 220 );
     const angle = rand( 0, Math.PI * 2 );
-    const speed = ( 45 + 6 * level ) * Math.min( 1 + 0.1 * ( level - 1 ), 2 );
+    const speed = ( 65 + 8 * level ) * Math.min( 1 + 0.12 * ( level - 1 ), 2.5 );
     this.vx = Math.cos( angle ) * speed;
     this.vy = Math.sin( angle ) * speed;
     this.base = POU_IMGS[ 3 ];
