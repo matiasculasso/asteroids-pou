@@ -234,6 +234,69 @@ class Boss {
   }
 }
 
+// ── Bomba ─────────────────────────────────────────────────────────────────────
+// Aparece 2 veces por nivel; si una bala le da, destruye todos los pous activos.
+const BOMBS_PER_LEVEL = 2;
+const BOMB_LIFETIME = 12;
+
+class Bomb {
+  constructor() {
+    this.radius = 17;
+    this.ttl = BOMB_LIFETIME;
+    this.t = 0;
+    this.dead = false;
+    do {
+      this.x = rand( 40, W - 40 );
+      this.y = rand( 60, H - 40 );
+    } while ( dist( this, ship ) < 150 );
+    const a = rand( 0, Math.PI * 2 );
+    this.vx = Math.cos( a ) * 30;
+    this.vy = Math.sin( a ) * 30;
+  }
+
+  update( dt ) {
+    this.t += dt;
+    this.ttl -= dt;
+    if ( this.ttl <= 0 ) this.dead = true;
+    this.x = wrap( this.x + this.vx * dt, W );
+    this.y = wrap( this.y + this.vy * dt, H );
+  }
+
+  draw() {
+    // parpadea más rápido cuando está por desaparecer
+    if ( this.ttl < 3 && Math.floor( this.t * 8 ) % 2 ) return;
+    const pulse = 0.5 + 0.5 * Math.sin( this.t * 8 );
+    ctx.save();
+    ctx.translate( this.x, this.y );
+    ctx.shadowColor = '#fa0';
+    ctx.shadowBlur = 10 + 14 * pulse;
+    ctx.fillStyle = '#222';
+    ctx.strokeStyle = '#fa0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc( 0, 2, this.radius, 0, Math.PI * 2 );
+    ctx.fill();
+    ctx.stroke();
+    // mecha
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ccc';
+    ctx.beginPath();
+    ctx.moveTo( 0, 2 - this.radius );
+    ctx.quadraticCurveTo( 6, -this.radius - 6, 11, -this.radius - 4 );
+    ctx.stroke();
+    ctx.fillStyle = pulse > 0.5 ? '#ff0' : '#f50';
+    ctx.beginPath();
+    ctx.arc( 11, -this.radius - 4, 3.5, 0, Math.PI * 2 );
+    ctx.fill();
+    // brillo
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath();
+    ctx.arc( -6, -3, 4, 0, Math.PI * 2 );
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 // ── PowerUp ───────────────────────────────────────────────────────────────────
 class PowerUp {
   constructor( x, y ) {
@@ -405,6 +468,7 @@ class Particle {
 // ── Estado del juego ──────────────────────────────────────────────────────────
 let ship, bullets, asteroids, particles, powerUps;
 let boss, bossSpawned, bossBanner, levelBanner;
+let bomb, bombsLeft, bombTimer, bombFlash;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
@@ -435,6 +499,7 @@ function initGame() {
   bossSpawned = false;
   bossBanner = 0;
   levelBanner = 0;
+  resetBombs();
   score = 0;
   lives = 3;
   level = 1;
@@ -443,6 +508,13 @@ function initGame() {
 }
 
 const LEVEL_BANNER_TIME = 3;
+
+function resetBombs() {
+  bomb = null;
+  bombsLeft = BOMBS_PER_LEVEL;
+  bombTimer = rand( 6, 12 );
+  bombFlash = 0;
+}
 
 function nextLevel() {
   level++;
@@ -455,11 +527,33 @@ function nextLevel() {
   boss = null;
   bossSpawned = false;
   levelBanner = LEVEL_BANNER_TIME;
+  resetBombs();
   spawnAsteroids( fibCount( level ) );
 }
 
 function explode( x, y, count = 8 ) {
   for ( let i = 0; i < count; i++ ) particles.push( new Particle( x, y ) );
+}
+
+function detonateBomb() {
+  explode( bomb.x, bomb.y, 40 );
+  for ( const a of asteroids ) {
+    score += POINTS[ a.size ];
+    explode( a.x, a.y, a.size * 4 );
+  }
+  asteroids = [];
+  if ( boss ) {
+    // el jefe aguanta: pierde 30% de su vida máxima
+    boss.hp -= Math.ceil( boss.maxHp * 0.3 );
+    boss.hitFlash = 0.3;
+    if ( boss.hp <= 0 ) {
+      score += 500 * level;
+      explode( boss.x, boss.y, 70 );
+      boss = null;
+    }
+  }
+  bomb = null;
+  bombFlash = 0.5;
 }
 
 function killShip() {
@@ -504,6 +598,18 @@ function update( dt ) {
   if ( boss ) boss.update( dt );
   bossBanner = Math.max( 0, bossBanner - dt );
   levelBanner = Math.max( 0, levelBanner - dt );
+  bombFlash = Math.max( 0, bombFlash - dt );
+  if ( bomb ) {
+    bomb.update( dt );
+    if ( bomb.dead ) bomb = null;
+  } else if ( bombsLeft > 0 ) {
+    bombTimer -= dt;
+    if ( bombTimer <= 0 ) {
+      bomb = new Bomb();
+      bombsLeft--;
+      bombTimer = rand( 10, 18 );
+    }
+  }
   particles.forEach( p => p.update( dt ) );
   powerUps.forEach( p => p.update( dt ) );
 
@@ -555,6 +661,17 @@ function update( dt ) {
           boss = null;
           break;
         }
+      }
+    }
+  }
+
+  // Bala vs bomba → destruye todos los pous activos
+  if ( bomb ) {
+    for ( const b of bullets ) {
+      if ( !b.dead && dist( b, bomb ) < bomb.radius + 4 ) {
+        b.dead = true;
+        detonateBomb();
+        break;
       }
     }
   }
@@ -686,9 +803,15 @@ function draw() {
   particles.forEach( p => p.draw() );
   asteroids.forEach( a => a.draw() );
   if ( boss ) boss.draw();
+  if ( bomb ) bomb.draw();
   powerUps.forEach( p => p.draw() );
   bullets.forEach( b => b.draw() );
   ship.draw();
+
+  if ( bombFlash > 0 ) {
+    ctx.fillStyle = `rgba(255,220,140,${ ( bombFlash / 0.5 * 0.7 ).toFixed( 2 ) })`;
+    ctx.fillRect( 0, 0, W, H );
+  }
 
   drawHUD();
 
